@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+logs/
+results/
+sample_data/private/
+.env
+
+# Anything that may hold photos, follower data or logins
+*.jsonl
+*.log
+.image_matcher/

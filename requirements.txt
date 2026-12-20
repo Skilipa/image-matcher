@@ -1,0 +1,10 @@
+# Direct dependencies, pinned to the versions the test suite was run against
+# (Python 3.14.4, Windows). Install with:  pip install -r requirements.txt
+Pillow==13.0.0
+opencv-python==5.1.0.95
+numpy==2.5.5
+ImageHash==5.0.3
+requests==2.34.2
+selenium==4.55.0
+PySide6-Essentials==6.12.1
+pytest==9.2.0
