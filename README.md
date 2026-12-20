@@ -1,120 +1,218 @@
-# Instagram Image Matcher
+# Image Matcher
 
-Give it one picture (even a small, blurry avatar) and a pile of pictures. It ranks
-the pile and copies the most similar few into a folder, so there are 10-20 times
-fewer to look through.
+Find where a picture came from in a large pile of pictures, even when all you
+have is a tiny, blurry, cropped copy, such as a screenshot of a round profile
+avatar.
 
-It compares pixels, not faces. **A high rank is not proof of identity**, and a
-*different* photo of the same person will not be found.
+Image Matcher compares one picture with hundreds or thousands of others and
+shortlists the few that most likely contain it. With the default settings you
+look at 20 times fewer pictures.
 
-## Use the window
+![The Image Matcher window after a search: the target on the left, the ranked shortlist on the right](docs/screenshot.png)
 
-Double-click `Start Image Matcher.bat` (after the setup below), or run:
+*The pictures in this screenshot are generated test images.*
 
-```powershell
-.\.venv\Scripts\python.exe gui.py
-```
+## What it does
 
-Choose the picture to find, the folder of pictures to search and where to save the
-results, then press Start. The window shows the picture being checked, a progress
-bar, the time left and, at the end, the shortlist. Stop ranks what was finished.
+- **Finds the same photo, even when it has changed a lot.** It still finds a copy
+  that is very small, blurred, cropped, zoomed in, recompressed or colour-filtered.
+- **Ranks instead of guessing.** Every picture gets a score, and the best few
+  percent are copied into a shortlist folder, best first.
+- **Reads pictures from a folder or a CSV list**, or collects them from an Instagram
+  profile's followers list (see [below](#searching-an-instagram-profiles-followers)).
+- **Desktop window or command line.** The window shows the picture being checked,
+  progress and time left, and the shortlist as thumbnails.
+- **Handles bad files.** Unreadable, corrupt or unsupported pictures are reported
+  and skipped, so they never stop a search.
 
-### Searching a profile's followers
+It compares pixels, not faces. It will not find a *different* photo of the same
+person, and a high rank is not proof of who a picture shows.
 
-Enter a profile link and press Start. Chrome opens; log in there yourself. The
-program waits up to 5 minutes, then opens the follower list, scrolls through it,
-downloads the pictures into the run's `pictures` folder and compares them. "Check
-at most" also limits how many followers are collected. With "Stay logged in"
-ticked, you only log in the first time: the login is kept in
-`.image_matcher\browser` in your user folder, separate from your own browser.
-Anyone using your Windows account could use it, so press "Forget login" to delete it.
+## Installation
 
-It does not get around logins, CAPTCHAs, private profiles or limits. If Instagram
-stops loading the list, the program continues with what it has, so a result may
-cover only some of the followers.
-
-**Instagram's terms forbid automated collection without permission, including on
-public profiles, so the account you log in with could be restricted.** The pictures
-and usernames belong to other people: delete them when you are done.
-
-## Use the command line
+You need Windows 10 or 11 and [Python 3.14](https://www.python.org/downloads/)
+(the version it was developed and tested on). Open PowerShell and run:
 
 ```powershell
-.\.venv\Scripts\python.exe main.py TARGET CANDIDATES --keep 5
+git clone https://github.com/Skilipa/image-matcher.git
+cd image-matcher
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-- `TARGET`: the picture to look for.
-- `CANDIDATES`: a folder of pictures, or a CSV with the columns
-  `username,image_path` (relative paths start at the CSV's folder).
-- `--keep`: percentage to shortlist. 5 means 20x fewer, 10 means 10x fewer.
+Collecting from Instagram also needs Chrome. If Chrome is not installed, Selenium
+downloads a copy the first time.
 
-Ctrl+C stops early and ranks what was finished. Each run gets its own folder in
-`results/`:
+Other operating systems have not been tested. The program itself should run
+there with `python gui.py`, but the `.bat` launcher is Windows only.
 
-| File | Content |
+## Using the window
+
+Double-click **`Start Image Matcher.bat`**, or run `.\.venv\Scripts\python.exe gui.py`.
+
+1. **Picture to find:** the picture you are looking for, for example a screenshot
+   of an avatar.
+2. **Local pictures:** a folder of pictures (subfolders included), or a CSV list
+   (see [CSV format](#csv-format)). Leave it empty when using a profile link.
+3. **Save results in:** where each search gets its own folder.
+4. **Keep the best:** the share of pictures to shortlist. 5% means 20 times fewer
+   pictures to look at, 10% means 10 times fewer.
+5. Press **Start**. **Stop** ends early and still ranks what was checked.
+
+When it finishes, the shortlist shows thumbnails, best first. Double-click one to
+open it. Pictures marked **✓ likely match** passed at least one of the matching
+thresholds. The **Log** tab shows every step and every skipped file.
+
+The **Advanced** settings limit how many pictures are checked and change the
+thresholds for a likely match. The defaults work for most searches.
+
+### Searching an Instagram profile's followers
+
+1. Enter a **Profile link** such as `https://www.instagram.com/username/` and press
+   **Start**.
+2. A Chrome window opens. **Log in to Instagram there yourself.** The program waits
+   up to 5 minutes, including any code Instagram sends you.
+3. The program opens the followers list, scrolls through it, downloads the
+   pictures and compares them.
+
+With **Stay logged in** ticked, you only log in the first time. The login is kept
+in `.image_matcher\browser` in your user folder, separate from your own browser.
+**Forget login** deletes it. Anyone using your Windows account could use a saved
+login, so remove it on a shared computer.
+
+The program does not get around logins, CAPTCHAs, private profiles or Instagram's
+limits. When the list stops loading, it continues with the people it has read,
+and the log compares that number with the total shown on the profile. For other
+people's large accounts, Instagram usually shows only part of the list.
+
+> **Read before using this feature.** Instagram's terms forbid automated
+> collection without its permission, including on public profiles, and the
+> account you log in with can be restricted. Use it only on profiles whose owner
+> agrees, keep "Check at most" low, and stop if Instagram shows a warning. The
+> collected pictures and usernames belong to other people: delete them when you
+> are done.
+
+## Using the command line
+
+The command line searches local pictures only.
+
+```powershell
+.\.venv\Scripts\python.exe main.py TARGET CANDIDATES [options]
+```
+
+For example, to shortlist the best 10% of a folder:
+
+```powershell
+.\.venv\Scripts\python.exe main.py avatar.png C:\pictures --keep 10
+```
+
+| Option | Meaning | Default |
+|---|---|---|
+| `-o`, `--output FOLDER` | Where the search folder is created | `results` |
+| `-k`, `--keep PERCENT` | Share of pictures to shortlist | 5 |
+| `--limit N` | Check only the first N pictures | all |
+| `--alignment-min-score X` | Alignment score for a likely match, 0 to 1 | 0.72 |
+| `--phash-max-distance N` | pHash distance for a likely match, 0 to 64 | 10 |
+| `--orb-min-good-matches N` | ORB matches for a likely match | 12 |
+| `-v`, `--verbose` | Show every step in the console | off |
+
+Ctrl+C stops early and still ranks what was checked.
+
+### CSV format
+
+A CSV list gives each picture a name. Relative paths start at the CSV's folder.
+
+```csv
+username,image_path
+first_user,pictures/first_user.jpg
+second_user,C:/other/second_user.png
+```
+
+Rows with a missing value or a repeated username are reported and skipped.
+
+### What a search saves
+
+| File | Contents |
 |---|---|
-| `shortlist/` | Copies of the best pictures, named by rank |
-| `ranked.csv` | Every picture, best first, with username, profile link and measurements |
-| `results.jsonl` | Raw results, saved as the run goes, including failures |
-| `run.log` | Detailed log |
-
-The command line searches local pictures only. `legacy/` holds earlier versions of
-some files and is not used by the program.
-
-## Setup (Windows PowerShell)
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python -m pytest
-```
-
-Developed and tested on Python 3.14.4 only. Python 3.11 is the oldest version the
-code is written for, but neither 3.11 nor 3.12 has been tested, and the pinned
-dependency versions may not all be available for them.
+| `shortlist\` | Copies of the best pictures, named by rank |
+| `ranked.csv` | Every picture, best first: username, profile link, scores |
+| `results.jsonl` | Raw results, written as the search goes, including failures |
+| `run.log` | Every step and problem |
+| `pictures\` | Downloaded follower pictures (profile searches only) |
 
 ## How it works
 
-1. **Load**: check limits, detect the real format, fix rotation, convert to RGB.
-   An unreadable picture is reported and skipped.
-2. **Alignment** (`alignment.py`): slide the small picture over the large one at
-   many sizes and keep the best pixel correlation. Broad shading is removed, so
-   similar colours alone do not score highly. This decides most rankings.
-3. **pHash** and **ORB**: extra evidence for near-identical and rotated copies.
-4. **Rank** (`engine.py`): potential matches first, then by alignment score.
+Every picture goes through the same steps:
 
-Scores are raw measurements, not percentages or probabilities. Settings are in
-`config.py`.
+1. **Load:** check the file size and pixel count, detect the real format from the
+   content (JPEG, PNG, WebP, BMP or GIF), fix the rotation, convert to RGB.
+2. **Alignment:** slide the smaller picture over the larger one at 14 sizes and
+   keep the best pixel correlation. Broad shading is removed first, so a shared
+   background or colour scheme alone does not score highly. This decides most
+   rankings, and it is what finds tiny, blurry crops.
+3. **pHash:** a perceptual hash that recognises resized or recompressed copies.
+4. **ORB:** feature matching with a geometric check, which finds rotated and
+   cropped copies.
+5. **Rank:** likely matches first, then by alignment score.
 
-## Measured results
+The scores are raw measurements, not percentages or probabilities.
 
-One real pair (a 52 px avatar and its 899x1599 original) among 600 decoys: the
-original ranked first, scoring 0.94 against 0.53 for the next picture.
+## Accuracy
 
-Simulated avatars, 25 per row, among 400 pictures. Half of the pictures share the
-same background, layout and shading (`tools/evaluate_search.py`):
+These are measurements on test data, not guarantees for your pictures.
 
-| Avatar | Ranked first | In top 5% | In top 10% |
-|---|---|---|---|
-| Normal, very blurry (26 px), loose screenshot, zoomed in, or colour filter | 25 | 25 | 25 |
-| Tilted 8 degrees | 21 | 25 | 25 |
-| Extreme blur (16 px) | 12 | 24 | 24 |
-| Mirrored | 2 | 6 | 8 |
+With **one real avatar**, a 52 × 51 pixel screenshot, searched among its original
+photo and 600 face pictures recoloured to look like it, the original ranked
+**first**. It scored 0.94; the next best scored 0.53.
 
-To rebuild the test set, run `tools/download_sample_faces.py`, then
-`tools/make_decoys.py ORIGINAL`. `tests/evaluate_thresholds.py` checks the pHash
-and ORB thresholds on computer-drawn images.
+**Simulated avatars**, 25 per row, were each searched among 400 face pictures.
+Half of those shared the original's background, layout and colours:
 
-## Known limitations
+| Avatar | Ranked first | In the top 5% |
+|---|---|---|
+| Normal, very blurry, loosely cropped, zoomed in or colour-filtered | 25 of 25 | 25 of 25 |
+| Tilted 8 degrees | 21 of 25 | 25 of 25 |
+| Extremely blurry (16 pixels wide) | 12 of 25 | 24 of 25 |
+| Mirrored | 2 of 25 | 6 of 25 |
 
-- Follower collection has been tested against a local imitation of Instagram, not
-  the real site. It may need changes when Instagram changes its pages.
-- Only one real avatar has been tested; the rest are simulated.
+On a typical PC it checks about 25 pictures per second.
+
+## Limitations
+
+- A different photo of the same person will not be found.
 - Mirrored pictures are mostly missed.
-- In larger pictures, a shared frame, logo or overlay can cause false matches.
+- Large shared frames, logos or overlays can cause false likely matches.
 - Blank pictures cannot be compared.
+- Instagram changes its pages often, so follower collection may need updating.
+- Only one real avatar has been tested; the other results above are simulated.
 
-## Not built yet
+## For developers
 
-Resuming an interrupted run, and packaging as an .exe.
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+The 153 tests use generated images and a small local imitation of Instagram, so
+they never contact Instagram. The follower-collection tests run Chrome invisibly
+and are skipped if Chrome cannot start.
+
+| Folder | Contents |
+|---|---|
+| `src/image_matcher/image_processing/` | Loading and the three comparison methods |
+| `src/image_matcher/data_collection/` | Folder and CSV reading, Instagram collection, downloads |
+| `src/image_matcher/engine.py` | Runs a search; shared by the window and the command line |
+| `src/image_matcher/gui/` | The desktop window and its background worker |
+| `tests/` | Automatic tests, plus `evaluate_thresholds.py` |
+| `tools/` | Scripts that build a test set and measure accuracy |
+
+To repeat the accuracy measurements with your own picture:
+
+```powershell
+.\.venv\Scripts\python.exe tools\download_sample_faces.py
+.\.venv\Scripts\python.exe tools\make_decoys.py path\to\original.jpg
+.\.venv\Scripts\python.exe tools\evaluate_search.py
+```
+
+The first script downloads 200 portraits from randomuser.me, which names no clear
+licence for them. They stay in `sample_data\private`, which git ignores: do not
+publish them.

@@ -13,3 +13,6 @@ sample_data/private/
 *.jsonl
 *.log
 .image_matcher/
+
+# Earlier versions, kept locally only
+legacy/
