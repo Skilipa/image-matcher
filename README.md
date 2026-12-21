@@ -216,3 +216,7 @@ To repeat the accuracy measurements with your own picture:
 The first script downloads 200 portraits from randomuser.me, which names no clear
 licence for them. They stay in `sample_data\private`, which git ignores: do not
 publish them.
+
+## License
+
+Released under the [MIT License](LICENSE).
