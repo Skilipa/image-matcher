@@ -40,10 +40,11 @@ class ImageSignature:
 
 
 def compute_signature(image: Image.Image, config: MatchingConfig) -> ImageSignature:
+    grey = image.convert("L")  # every method works on grey, so convert only once
     return ImageSignature(
-        phash=compute_phash(image),
-        orb=extract_orb_features(image, config),
-        alignment=extract_alignment_features(image),
+        phash=compute_phash(grey),
+        orb=extract_orb_features(grey, config),
+        alignment=extract_alignment_features(grey),
     )
 
 

@@ -130,11 +130,23 @@ def test_settings_reach_the_request(window):
     request = window.build_request()
     assert request.keep_fraction == 0.10
     assert request.limit == 7
+    assert request.workers is None
+    window.workers_spin.setValue(1)
+    assert window.build_request().workers == 1
     assert request.config.phash_max_distance == 3
     assert request.profile_link == "https://www.instagram.com/someone/"
     assert request.browser_profile == BROWSER_PROFILE
     window.stay_check.setChecked(False)
     assert window.build_request().browser_profile is None
+
+
+def test_internet_search_reaches_the_request(window):
+    window.candidates_edit.clear()
+    window.web_edit.setText(" eiffel tower ")
+    assert window.build_request().web_search == "eiffel tower"
+    window.link_edit.setText("instagram.com/someone")
+    with pytest.raises(ValueError, match="not both"):
+        window.build_request()
 
 
 def test_forget_login_reports_what_happened(window, monkeypatch):

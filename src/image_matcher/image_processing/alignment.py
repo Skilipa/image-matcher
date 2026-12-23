@@ -22,6 +22,9 @@ _CROP_FRACTIONS = tuple(0.92**step for step in range(14))
 _CIRCLE = 0.92
 """Compared circle relative to the patch; leaves out corners of round avatars."""
 _MAX_ASPECT_RATIO = 5.0
+_WORKING_SIDE = round(3 * _PATCH / _CROP_FRACTIONS[-1])
+"""Short side that larger pictures are shrunk to once, before being resized to every
+size. Three times the largest size needed keeps the scores practically the same."""
 _MIN_DETAIL = 0.004
 """Least contrast (0-1 scale) worth comparing; below it there is only noise."""
 
@@ -51,6 +54,11 @@ def extract_alignment_features(image: Image.Image) -> AlignmentFeatures | None:
     if max(width, height) > _MAX_ASPECT_RATIO * short_side:
         return None
     grey = np.asarray(image.convert("L"), dtype=np.float32) / 255
+    if short_side > _WORKING_SIDE:
+        shrink = _WORKING_SIDE / short_side
+        width, height = round(width * shrink), round(height * shrink)
+        short_side = min(width, height)
+        grey = _resize(grey, width, height)
 
     left, top = (width - short_side) // 2, (height - short_side) // 2
     square = grey[top : top + short_side, left : left + short_side]

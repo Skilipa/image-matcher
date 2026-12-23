@@ -17,7 +17,7 @@ class CandidateProfile:
     label: str
     image_path: Path
     profile_url: str = ""
-    """Where the picture came from, if it came from a profile."""
+    """Where the picture came from, if it came from the internet."""
 
 
 @dataclass(slots=True)

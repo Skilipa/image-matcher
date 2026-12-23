@@ -1,5 +1,6 @@
 import pytest
 
+from image_matcher import engine
 from image_matcher.cli import main
 from synthetic import make_avatar, make_scene
 
@@ -48,3 +49,26 @@ def test_invalid_keep(files, keep):
     target, pictures, _ = files
     with pytest.raises(SystemExit):
         main([str(target), str(pictures), "--keep", keep])
+
+
+def test_web_search(files, capsys, monkeypatch):
+    target, pictures, out = files
+    asked = []
+
+    def collect(text, folder, cancel, limit, on_status):
+        asked.append((text, limit))
+        on_status("Searching")
+        return engine.load_candidates(pictures)
+
+    monkeypatch.setattr(engine, "collect_web_pictures", collect)
+    assert main([str(target), "--web", "a tower", "-o", str(out), "--limit", "9"]) == 0
+    assert asked == [("a tower", 9)]
+    output = capsys.readouterr().out
+    assert "Searching" in output
+    assert "1. p4" in output
+
+
+@pytest.mark.parametrize("extra", [[], ["pictures", "--web", "a tower"], ["--web", " "]])
+def test_needs_exactly_one_source_of_pictures(files, extra):
+    with pytest.raises(SystemExit):
+        main([str(files[0]), *extra])
