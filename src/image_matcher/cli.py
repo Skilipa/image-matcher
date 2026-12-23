@@ -37,7 +37,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("target", type=Path, help="picture to look for")
     parser.add_argument(
-        "candidates", type=Path, help="folder of pictures, or a username,image_path CSV"
+        "candidates",
+        type=Path,
+        nargs="?",
+        help="folder of pictures, or a username,image_path CSV",
+    )
+    parser.add_argument(
+        "--web",
+        metavar="TEXT",
+        help="instead of a folder: words to search for on Wikipedia, Wikimedia Commons "
+        "and Openverse, or the address of a web page to take pictures from",
     )
     parser.add_argument("-o", "--output", type=Path, default=Path("results"))
     parser.add_argument(
@@ -49,6 +58,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="share of the pile to shortlist (default: 5, which is 20x fewer)",
     )
     parser.add_argument("--limit", type=_positive_int, help="check at most this many")
+    parser.add_argument(
+        "--workers",
+        type=_positive_int,
+        metavar="N",
+        help="pictures compared at the same time "
+        f"(default: {engine.default_workers()} on this computer)",
+    )
     parser.add_argument("--alignment-min-score", type=float)
     parser.add_argument("--phash-max-distance", type=int)
     parser.add_argument("--orb-min-good-matches", type=int)
@@ -60,7 +76,11 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):  # names may not fit the console encoding
             stream.reconfigure(errors="replace")
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    args.web = (args.web or "").strip()
+    if bool(args.candidates) == bool(args.web):
+        parser.error("give either a folder or CSV of pictures, or --web")
     overrides = {
         name: value
         for name in ("alignment_min_score", "phash_max_distance", "orb_min_good_matches")
@@ -69,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     console = logging.StreamHandler()
     console.setLevel(logging.DEBUG if args.verbose else logging.WARNING)
 
-    # Ctrl+C finishes the current picture and still ranks what was done.
+    # Ctrl+C finishes the pictures being compared and still ranks what was done.
     cancel = threading.Event()
     previous_handler = signal.signal(signal.SIGINT, lambda *_: cancel.set())
     try:
@@ -80,8 +100,10 @@ def main(argv: list[str] | None = None) -> int:
             config=replace(MatchingConfig(), **overrides),
             keep_fraction=args.keep / 100,
             limit=args.limit,
+            web_search=args.web,
+            workers=args.workers,
         )
-        summary = engine.search(request, console, _show_progress, cancel)
+        summary = engine.search(request, console, _show_progress, cancel, None, _show_status)
     except (ImageMatcherError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
@@ -98,6 +120,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Pictures, best first: {summary.run_dir / 'shortlist'}")
     print(f"Full ranking:         {summary.run_dir / 'ranked.csv'}")
     return 130 if summary.cancelled else 0
+
+
+def _show_status(message: str) -> None:
+    print(f"  {message}", flush=True)
 
 
 def _show_progress(done: int, total: int, _result: object) -> None:

@@ -1,4 +1,4 @@
-"""Download profile images into a folder, named by username."""
+"""Download pictures into a folder, named by username or title."""
 
 from __future__ import annotations
 
@@ -18,7 +18,27 @@ class PictureServerUnreachableError(CandidateSourceError):
     """No connection could be made, so other pictures there will fail too."""
 
 
-def download_image(url: str, folder: Path, username: str) -> Path:
+class TooManyRequestsError(CandidateSourceError):
+    """The server asked to slow down. ``retry_after`` is 0 when it gave no time."""
+
+    def __init__(self, message: str, retry_after: float = 0.0) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def retry_after_seconds(response: requests.Response) -> float:
+    try:
+        return max(0.0, float(response.headers.get("Retry-After", "")))
+    except ValueError:  # missing, or given as a date
+        return 0.0
+
+
+def download_image(
+    url: str,
+    folder: Path,
+    username: str,
+    user_agent: str = "Mozilla/5.0 (compatible; ImageMatcher/1.0)",
+) -> Path:
     """Download one picture. Errors name the server but never the full address,
     which contains access tokens."""
     parts = urlsplit(url)
@@ -27,10 +47,15 @@ def download_image(url: str, folder: Path, username: str) -> Path:
     try:
         with requests.get(
             url,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; ImageMatcher/1.0)"},
+            headers={"User-Agent": user_agent},
             timeout=(10, 30),
             stream=True,
         ) as response:
+            if response.status_code in (429, 503):
+                raise TooManyRequestsError(
+                    f"{parts.hostname} is too busy (HTTP {response.status_code})",
+                    retry_after_seconds(response),
+                )
             if response.status_code != 200:
                 raise CandidateSourceError(
                     f"{parts.hostname} answered with HTTP {response.status_code}"

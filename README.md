@@ -18,8 +18,8 @@ look at 20 times fewer pictures.
   that is very small, blurred, cropped, zoomed in, recompressed or colour-filtered.
 - **Ranks instead of guessing.** Every picture gets a score, and the best few
   percent are copied into a shortlist folder, best first.
-- **Reads pictures from a folder or a CSV list**, or collects them from an Instagram
-  profile's followers list (see [below](#searching-an-instagram-profiles-followers)).
+- **Reads pictures from a folder or a CSV list**, from [the internet](#searching-the-internet),
+  or from an [Instagram profile's followers list](#searching-an-instagram-profiles-followers).
 - **Desktop window or command line.** The window shows the picture being checked,
   progress and time left, and the shortlist as thumbnails.
 - **Handles bad files.** Unreadable, corrupt or unsupported pictures are reported
@@ -53,7 +53,8 @@ Double-click **`Start Image Matcher.bat`**, or run `.\.venv\Scripts\python.exe g
 1. **Picture to find:** the picture you are looking for, for example a screenshot
    of an avatar.
 2. **Local pictures:** a folder of pictures (subfolders included), or a CSV list
-   (see [CSV format](#csv-format)). Leave it empty when using a profile link.
+   (see [CSV format](#csv-format)). Leave it empty when using an internet search or a
+   profile link.
 3. **Save results in:** where each search gets its own folder.
 4. **Keep the best:** the share of pictures to shortlist. 5% means 20 times fewer
    pictures to look at, 10% means 10 times fewer.
@@ -63,8 +64,25 @@ When it finishes, the shortlist shows thumbnails, best first. Double-click one t
 open it. Pictures marked **✓ likely match** passed at least one of the matching
 thresholds. The **Log** tab shows every step and every skipped file.
 
-The **Advanced** settings limit how many pictures are checked and change the
-thresholds for a likely match. The defaults work for most searches.
+The **Advanced** settings limit how many pictures are checked, choose how many
+processor cores are used, and change the thresholds for a likely match. The defaults work for most searches.
+
+### Searching the internet
+
+Fill in **Internet search** with one of these, then press **Start**:
+
+- **Words**, such as `Eiffel Tower`. Matching pictures are downloaded from Wikipedia,
+  Wikimedia Commons and Openverse, a search engine for openly licensed pictures. No
+  account is needed. It takes 100 pictures unless "Check at most" says otherwise.
+- **A website address**, such as `example.com/gallery`. The pictures on that one page
+  are downloaded. Links to other pages are not followed, and pictures that a page
+  loads with scripts, or shows only after a login, are not found.
+
+The downloaded pictures are then ranked like any others, so the words have to
+describe what the picture shows. This does not search the whole internet for a picture.
+
+Pictures from the internet belong to their authors. Point at a result to see the page
+it came from, and check its licence there before using it.
 
 ### Searching an Instagram profile's followers
 
@@ -94,7 +112,7 @@ people's large accounts, Instagram usually shows only part of the list.
 
 ## Using the command line
 
-The command line searches local pictures only.
+The command line searches local pictures or the internet, not Instagram.
 
 ```powershell
 .\.venv\Scripts\python.exe main.py TARGET CANDIDATES [options]
@@ -106,11 +124,19 @@ For example, to shortlist the best 10% of a folder:
 .\.venv\Scripts\python.exe main.py avatar.png C:\pictures --keep 10
 ```
 
+To search the internet, use `--web` with words or an address instead of the folder:
+
+```powershell
+.\.venv\Scripts\python.exe main.py photo.png --web "Eiffel Tower"
+```
+
 | Option | Meaning | Default |
 |---|---|---|
+| `--web TEXT` | Search the internet instead of a folder | off |
 | `-o`, `--output FOLDER` | Where the search folder is created | `results` |
 | `-k`, `--keep PERCENT` | Share of pictures to shortlist | 5 |
 | `--limit N` | Check only the first N pictures | all |
+| `--workers N` | Pictures compared at the same time | processor cores, at most 8 |
 | `--alignment-min-score X` | Alignment score for a likely match, 0 to 1 | 0.72 |
 | `--phash-max-distance N` | pHash distance for a likely match, 0 to 64 | 10 |
 | `--orb-min-good-matches N` | ORB matches for a likely match | 12 |
@@ -135,10 +161,10 @@ Rows with a missing value or a repeated username are reported and skipped.
 | File | Contents |
 |---|---|
 | `shortlist\` | Copies of the best pictures, named by rank |
-| `ranked.csv` | Every picture, best first: username, profile link, scores |
+| `ranked.csv` | Every picture, best first: name, page it came from, scores |
 | `results.jsonl` | Raw results, written as the search goes, including failures |
 | `run.log` | Every step and problem |
-| `pictures\` | Downloaded follower pictures (profile searches only) |
+| `pictures\` | Downloaded pictures (internet and profile searches only) |
 
 ## How it works
 
@@ -175,7 +201,9 @@ Half of those shared the original's background, layout and colours:
 | Extremely blurry (16 pixels wide) | 12 of 25 | 24 of 25 |
 | Mirrored | 2 of 25 | 6 of 25 |
 
-On a typical PC it checks about 25 pictures per second.
+It compares several pictures at the same time, one per processor core and at most 8.
+Measured with two cores, it checks about 45 large pictures (1080 x 1350) or 100 small
+ones (320 x 320) per second.
 
 ## Limitations
 
@@ -192,14 +220,14 @@ On a typical PC it checks about 25 pictures per second.
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-The 153 tests use generated images and a small local imitation of Instagram, so
-they never contact Instagram. The follower-collection tests run Chrome invisibly
+The 194 tests use generated images and a small local imitation of the websites, so
+they never use the internet. The follower-collection tests run Chrome invisibly
 and are skipped if Chrome cannot start.
 
 | Folder | Contents |
 |---|---|
 | `src/image_matcher/image_processing/` | Loading and the three comparison methods |
-| `src/image_matcher/data_collection/` | Folder and CSV reading, Instagram collection, downloads |
+| `src/image_matcher/data_collection/` | Folder and CSV reading, internet and Instagram collection, downloads |
 | `src/image_matcher/engine.py` | Runs a search; shared by the window and the command line |
 | `src/image_matcher/gui/` | The desktop window and its background worker |
 | `tests/` | Automatic tests, plus `evaluate_thresholds.py` |

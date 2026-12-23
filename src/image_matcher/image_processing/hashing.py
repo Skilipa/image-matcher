@@ -20,7 +20,7 @@ def compute_phash(image: Image.Image) -> imagehash.ImageHash | None:
     reduced = image.convert("L").resize(_REDUCED_SIZE, Image.Resampling.LANCZOS)
     if np.asarray(reduced).std() < _MIN_CONTRAST:
         return None
-    return imagehash.phash(image)
+    return imagehash.phash(reduced)
 
 
 def phash_distance(

@@ -6,15 +6,19 @@ import csv
 import json
 import logging
 import math
+import os
 import shutil
 import threading
+from collections import deque
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 from image_matcher.config import MatchingConfig
 from image_matcher.errors import ConfigurationError, ImageMatcherError
 from image_matcher.data_collection.profile_source import load_candidates
+from image_matcher.data_collection.web_source import collect_web_pictures
 from image_matcher.data_collection.instagram_source import (
     StatusCallback,
     collect_instagram_followers,
@@ -43,6 +47,14 @@ StartCallback = Callable[[int, int, CandidateProfile], None]
 ProgressCallback = Callable[[int, int, ComparisonResult], None]
 """Called after each candidate with (done, total, result)."""
 
+_MAX_DEFAULT_WORKERS = 8
+"""Each worker holds a decoded picture in memory, so very large ones add up."""
+
+
+def default_workers() -> int:
+    """Return how many pictures to compare at once on this computer."""
+    return min(os.cpu_count() or 1, _MAX_DEFAULT_WORKERS)
+
 
 @dataclass(frozen=True, slots=True)
 class SearchRequest:
@@ -50,7 +62,7 @@ class SearchRequest:
 
     target: Path
     candidates: Path | None
-    """A folder/CSV when profile_link is empty; otherwise unused."""
+    """A folder/CSV; unused with profile_link or web_search."""
     output: Path
     config: MatchingConfig = MatchingConfig()
     keep_fraction: float = 0.05
@@ -59,6 +71,10 @@ class SearchRequest:
     """When set, collect visible follower records from this Instagram profile."""
     browser_profile: Path | None = None
     """Folder that keeps the Instagram login; ``None`` asks for it every time."""
+    web_search: str = ""
+    """When set, download pictures for these words, or from this web page."""
+    workers: int | None = None
+    """Pictures compared at the same time; ``None`` chooses from the processor."""
 
 
 def search(
@@ -76,10 +92,13 @@ def search(
     """
     target = load_target(request.target, request.config)
     batch = None
-    if not request.profile_link:
+    if request.profile_link and request.web_search:
+        raise ImageMatcherError("Use a profile link or an internet search, not both.")
+    if not request.profile_link and not request.web_search:
         if request.candidates is None:
             raise ImageMatcherError(
-                "Choose an Instagram profile URL or a local candidate folder/CSV."
+                "Choose a local candidate folder/CSV, an internet search or an "
+                "Instagram profile URL."
             )
         batch = load_candidates(request.candidates)
         if request.limit is not None:
@@ -90,16 +109,8 @@ def search(
     with run_logging(run_dir / "run.log", log_handler):
         logger.info("Target: %s", request.target)
         if batch is None:
-            logger.info("Collecting followers from: %s", request.profile_link)
             try:
-                batch = collect_instagram_followers(
-                    request.profile_link,
-                    run_dir / "pictures",
-                    cancel=cancel,
-                    limit=request.limit,
-                    on_status=on_status,
-                    browser_profile=request.browser_profile,
-                )
+                batch = _collect(request, run_dir / "pictures", cancel, on_status)
             except ImageMatcherError as exc:
                 logger.error("Collection stopped: %s", exc)
                 logger.debug("Details", exc_info=True)
@@ -108,7 +119,7 @@ def search(
                 for problem in batch.problems:
                     logger.error("%s", problem)
                 raise ImageMatcherError(
-                    "None of the follower pictures could be downloaded. "
+                    "None of the pictures could be downloaded. "
                     f"The first problem was: {batch.problems[0]}"
                 )
         else:
@@ -122,7 +133,35 @@ def search(
             on_progress,
             cancel,
             on_start,
+            request.workers,
         )
+
+
+def _collect(
+    request: SearchRequest,
+    folder: Path,
+    cancel: threading.Event | None,
+    on_status: StatusCallback | None,
+) -> CandidateBatch:
+    """Download the pictures to search."""
+    if request.web_search:
+        logger.info("Searching the internet for: %s", request.web_search)
+        return collect_web_pictures(
+            request.web_search,
+            folder,
+            cancel=cancel,
+            limit=request.limit,
+            on_status=on_status,
+        )
+    logger.info("Collecting followers from: %s", request.profile_link)
+    return collect_instagram_followers(
+        request.profile_link,
+        folder,
+        cancel=cancel,
+        limit=request.limit,
+        on_status=on_status,
+        browser_profile=request.browser_profile,
+    )
 
 
 def load_target(path: Path | str, config: MatchingConfig) -> ImageSignature:
@@ -157,8 +196,12 @@ def run(
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
     on_start: StartCallback | None = None,
+    workers: int | None = None,
 ) -> RunSummary:
     """Compare every candidate and write the results into ``run_dir``.
+
+    ``workers`` pictures are compared at the same time. Results are still reported
+    and written in the order of the candidates, and callbacks run on this thread.
 
     Writes ``results.jsonl`` as it goes, then ``ranked.csv`` and a ``shortlist``
     folder holding copies of the best ``keep_fraction`` of the images. If
@@ -166,27 +209,48 @@ def run(
     """
     if not 0 < keep_fraction <= 1:
         raise ConfigurationError("keep_fraction must be above 0 and at most 1")
+    workers = default_workers() if workers is None else workers
+    if workers < 1:
+        raise ConfigurationError("workers must be at least 1")
     for problem in batch.problems:
         logger.warning("Skipped record: %s", problem)
 
     total = len(batch.candidates)
-    logger.info("Run started with %d candidates", total)
+    logger.info("Run started with %d candidates, %d at a time", total, workers)
     results: list[ComparisonResult] = []
     cancelled = False
-    with (run_dir / "results.jsonl").open("w", encoding="utf-8") as file:
-        for number, candidate in enumerate(batch.candidates, start=1):
-            if cancel is not None and cancel.is_set():
-                cancelled = True
-                logger.warning("Cancelled after %d of %d", len(results), total)
-                break
-            if on_start is not None:
-                on_start(number, total, candidate)
-            result = _compare(candidate, target, config)
-            results.append(result)
-            file.write(json.dumps(result.to_dict(), ensure_ascii=False) + "\n")
-            file.flush()
-            if on_progress is not None:
-                on_progress(len(results), total, result)
+    # Decoding, resizing and matching run outside Python's global lock, so threads
+    # are enough to use every core.
+    pool = ThreadPoolExecutor(workers, thread_name_prefix="compare")
+    waiting = iter(batch.candidates)
+    pending = deque()
+
+    def submit_next() -> None:
+        candidate = next(waiting, None)
+        if candidate is not None:
+            pending.append(pool.submit(_compare, candidate, target, config))
+
+    try:
+        # Only a few pictures ahead, so stopping is quick.
+        for _ in range(2 * workers):
+            submit_next()
+        with (run_dir / "results.jsonl").open("w", encoding="utf-8") as file:
+            for number, candidate in enumerate(batch.candidates, start=1):
+                if cancel is not None and cancel.is_set():
+                    cancelled = True
+                    logger.warning("Cancelled after %d of %d", len(results), total)
+                    break
+                if on_start is not None:
+                    on_start(number, total, candidate)
+                result = pending.popleft().result()
+                submit_next()
+                results.append(result)
+                file.write(json.dumps(result.to_dict(), ensure_ascii=False) + "\n")
+                file.flush()
+                if on_progress is not None:
+                    on_progress(len(results), total, result)
+    finally:
+        pool.shutdown(cancel_futures=True)
 
     ranked = rank_results(results)
     keep = math.ceil(len(ranked) * keep_fraction)

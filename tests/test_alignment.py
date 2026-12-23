@@ -58,3 +58,11 @@ def test_blank_image_is_not_measurable(scene, size):
 @pytest.mark.parametrize("size", [(3000, 1), (1, 3000), (40, 1000)])
 def test_extreme_shapes_are_not_measurable(scene, size):
     assert extract_alignment_features(scene.resize(size)) is None
+
+
+def test_large_picture_scores_like_a_smaller_copy():
+    large = make_scene(3, (1800, 2400))
+    small = large.resize((480, 640))
+    avatar = make_avatar(large)
+    assert score(avatar, large) == pytest.approx(score(avatar, small), abs=0.02)
+    assert score(avatar, large) > 0.9

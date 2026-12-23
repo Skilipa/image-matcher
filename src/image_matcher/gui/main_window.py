@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections import deque
 from dataclasses import replace
@@ -39,7 +40,7 @@ from PySide6.QtWidgets import (
 
 from image_matcher.config import PHASH_BITS, MatchingConfig
 from image_matcher.data_collection.instagram_source import BROWSER_PROFILE, forget_login
-from image_matcher.engine import SearchRequest
+from image_matcher.engine import SearchRequest, default_workers
 from image_matcher.gui.worker import SearchWorker, make_thumbnail
 from image_matcher.models import RunSummary, ShortlistEntry
 
@@ -146,6 +147,13 @@ class MainWindow(QMainWindow):
         self.link_edit = QLineEdit()
         self.link_edit.setPlaceholderText("https://www.instagram.com/username/")
 
+        self.web_edit = QLineEdit()
+        self.web_edit.setPlaceholderText("Words such as Eiffel Tower, or a website address")
+        self.web_edit.setToolTip(
+            "Words are searched on Wikipedia, Wikimedia Commons and Openverse. "
+            "From a website, only the pictures on that one page are taken."
+        )
+
         self.stay_check = QCheckBox("Stay logged in")
         self.stay_check.setChecked(True)
         self.stay_check.setToolTip(
@@ -154,7 +162,7 @@ class MainWindow(QMainWindow):
         )
         link_note = QLabel(
             "With a link, Chrome opens, waits while you log in, then reads the followers "
-            "and their pictures. The folder above is then ignored. Instagram's terms forbid "
+            "and their pictures. Local pictures are then ignored. Instagram's terms forbid "
             "automated collection, so your account could be restricted."
         )
         link_note.setWordWrap(True)
@@ -183,6 +191,7 @@ class MainWindow(QMainWindow):
                 self._button("CSV…", self._browse_candidate_csv),
             ),
         )
+        form.addRow("Internet search (optional)", self.web_edit)
         form.addRow(
             "Profile link (optional)",
             self._row(self.link_edit, self._button("Open", self._open_profile)),
@@ -202,6 +211,13 @@ class MainWindow(QMainWindow):
         self.limit_spin = QSpinBox()
         self.limit_spin.setRange(0, 1_000_000)
         self.limit_spin.setSpecialValueText("No limit")
+        self.workers_spin = QSpinBox()
+        self.workers_spin.setRange(0, os.cpu_count() or 1)
+        self.workers_spin.setSpecialValueText(f"Automatic ({default_workers()})")
+        self.workers_spin.setToolTip(
+            "How many pictures are compared at the same time, one per processor core. "
+            "Fewer leaves more of the computer free for other programs."
+        )
         self.alignment_spin = QDoubleSpinBox()
         self.alignment_spin.setRange(0.05, 1.0)
         self.alignment_spin.setSingleStep(0.01)
@@ -220,6 +236,7 @@ class MainWindow(QMainWindow):
         box = QGroupBox("Advanced")
         form = QFormLayout(box)
         form.addRow("Check at most", self.limit_spin)
+        form.addRow("Processor cores to use", self.workers_spin)
         form.addRow("Alignment score at least", self.alignment_spin)
         form.addRow("pHash distance at most", self.phash_spin)
         form.addRow("ORB matches at least", self.orb_spin)
@@ -397,8 +414,14 @@ class MainWindow(QMainWindow):
                 raise ValueError(f"Please choose {name}.")
         profile_link = clean_profile_link(self.link_edit.text())
         candidate_text = self.candidates_edit.text().strip()
-        if not profile_link and not candidate_text:
-            raise ValueError("Please choose the pictures to search, or enter a profile link.")
+        web_search = self.web_edit.text().strip()
+        if profile_link and web_search:
+            raise ValueError("Please use an internet search or a profile link, not both.")
+        if not profile_link and not web_search and not candidate_text:
+            raise ValueError(
+                "Please choose the pictures to search, or enter an internet search "
+                "or a profile link."
+            )
         return SearchRequest(
             target=Path(self.target_edit.text().strip()),
             candidates=Path(candidate_text) if candidate_text else None,
@@ -412,6 +435,8 @@ class MainWindow(QMainWindow):
             keep_fraction=self.keep_spin.value() / 100,
             limit=self.limit_spin.value() or None,
             profile_link=profile_link,
+            web_search=web_search,
+            workers=self.workers_spin.value() or None,
             browser_profile=BROWSER_PROFILE if self.stay_check.isChecked() else None,
         )
 
@@ -433,7 +458,9 @@ class MainWindow(QMainWindow):
         self.progress_bar.setRange(0, 0)  # moving bar until the total is known
         self.stage_label.setText(
             "Collecting Instagram followers…"
-            if self.link_edit.text().strip()
+            if request.profile_link
+            else "Searching the internet…"
+            if request.web_search
             else "Reading the list of pictures…"
         )
         self._started_at = time.monotonic()
@@ -514,8 +541,10 @@ class MainWindow(QMainWindow):
         if thumbnail is not None:
             item.setIcon(QIcon(QPixmap.fromImage(thumbnail)))
         item.setData(Qt.ItemDataRole.UserRole, str(entry.candidate.image_path))
+        source = entry.candidate.profile_url
+        source_line = f"From: {source}\n" if source else ""
         item.setToolTip(
-            f"{entry.candidate.image_path}\n"
+            f"{entry.candidate.image_path}\n{source_line}"
             f"Alignment score: {score} (1 is identical)\n"
             f"pHash distance: {result.phash_distance} (0 is identical)\n"
             f"ORB matches: {result.orb_good_matches}"

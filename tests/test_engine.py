@@ -176,3 +176,57 @@ def test_unusable_local_input_creates_nothing(tmp_path):
     with pytest.raises(ImageMatcherError):
         engine.search(request, logging.NullHandler())
     assert not (tmp_path / "out").exists()
+
+
+def test_order_and_results_do_not_depend_on_workers(folder, target, tmp_path, config):
+    (folder / "person_05.png").write_bytes(b"not an image")
+
+    def run_with(workers):
+        events = []
+        summary = engine.run(
+            target,
+            load_candidates(folder),
+            create_run_directory(tmp_path / f"out{workers}"),
+            config,
+            on_start=lambda number, total, c: events.append((number, c.candidate_id)),
+            on_progress=lambda done, total, r: events.append((done, r)),
+            workers=workers,
+        )
+        written = (summary.run_dir / "results.jsonl").read_text(encoding="utf-8")
+        return events, written
+
+    assert run_with(6) == run_with(1)
+
+
+def test_callbacks_run_on_the_calling_thread(folder, target, run_dir, config):
+    threads = set()
+
+    def note(*_):
+        threads.add(threading.get_ident())
+
+    engine.run(
+        target,
+        load_candidates(folder),
+        run_dir,
+        config,
+        on_progress=note,
+        on_start=note,
+        workers=4,
+    )
+    assert threads == {threading.get_ident()}
+
+
+def test_failing_callback_stops_the_workers(folder, target, run_dir, config):
+    def fail(*_):
+        raise RuntimeError("window closed")
+
+    with pytest.raises(RuntimeError, match="window closed"):
+        engine.run(
+            target, load_candidates(folder), run_dir, config, on_progress=fail, workers=4
+        )
+    assert not [t for t in threading.enumerate() if t.name.startswith("compare")]
+
+
+def test_bad_worker_count(target, run_dir, config):
+    with pytest.raises(ConfigurationError):
+        engine.run(target, CandidateBatch([]), run_dir, config, workers=0)
